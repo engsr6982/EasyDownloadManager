@@ -84,7 +84,6 @@ FluIconButton {
         property: "contentY"
         to: control.flickable.originY
         duration: 180
-        easing.type: Easing.BezierCurve
-        easing.bezierCurve: [0.16, 1, 0.3, 1]
+        easing.type: Easing.OutCubic
     }
 }
