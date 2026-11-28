@@ -9,6 +9,7 @@ FluIconButton {
     id: control
 
     required property Flickable flickable
+    readonly property real scrollPosition: typeof flickable.scrollOffset === "number" ? flickable.scrollOffset : flickable.contentY
 
     anchors.right: parent.right
     anchors.bottom: parent.bottom
@@ -20,9 +21,9 @@ FluIconButton {
     iconSize: 18
     text: "\uF19B" // arrow_up_20_regular
     visible: flickable.contentHeight > flickable.height
-    enabled: flickable.contentY > 1
-    opacity: flickable.contentY > 1 ? 1.0 : 0.0
-    scale: flickable.contentY > 1 ? 1.0 : 0.85
+    enabled: scrollPosition > 1
+    opacity: scrollPosition > 1 ? 1.0 : 0.0
+    scale: scrollPosition > 1 ? 1.0 : 0.85
     transformOrigin: Item.BottomRight
 
     Accessible.ignored: !enabled
@@ -81,7 +82,7 @@ FluIconButton {
         id: scrollAnimation
         target: control.flickable
         property: "contentY"
-        to: 0
+        to: control.flickable.originY
         duration: 180
         easing.type: Easing.BezierCurve
         easing.bezierCurve: [0.16, 1, 0.3, 1]

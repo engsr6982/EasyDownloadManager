@@ -12,7 +12,7 @@ Button {
     checked: false
 
     required property ButtonGroup targetGroup // 关联的按钮组
-    property string viewSource: "" // 视图源文件
+    property int viewIndex: -1
     property string iconText: "" // 文本图标
 
     ButtonGroup.group: targetGroup

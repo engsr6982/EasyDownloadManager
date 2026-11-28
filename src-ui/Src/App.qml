@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 
 import "components"
 import "drawer"
@@ -14,6 +15,7 @@ Window {
     height: 500
     visible: true
     title: Constants.projectName
+
     // 显式赋值 flags 会覆盖默认窗口提示位：需保留 MinimizeButtonHint 与 SystemMenuHint，
     // 否则 Windows 不加 WS_MINIMIZEBOX/WS_SYSMENU，任务栏点击无法最小化
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinimizeButtonHint | Qt.WindowSystemMenuHint
@@ -160,16 +162,16 @@ Window {
                         iconText: "\uf151"
                         checked: true // 默认选中任务列表
                         targetGroup: navGroup
-                        viewSource: Qt.resolvedUrl("./views/TaskListView.qml")
-                        onClicked: viewLoader.source = viewSource
+                        viewIndex: 0
+                        onClicked: viewStack.currentIndex = viewIndex
                     }
 
                     NavButton {
                         text: qsTr("插件中心")
                         iconText: "\uf134"
                         targetGroup: navGroup
-                        viewSource: Qt.resolvedUrl("./views/ExtensionView.qml")
-                        onClicked: viewLoader.source = viewSource
+                        viewIndex: 1
+                        onClicked: viewStack.currentIndex = viewIndex
                     }
                 }
 
@@ -193,8 +195,8 @@ Window {
                         text: qsTr("下载设置")
                         iconText: "\uf6aa"
                         targetGroup: navGroup
-                        viewSource: Qt.resolvedUrl("./views/SettingsView.qml")
-                        onClicked: viewLoader.source = viewSource
+                        viewIndex: 2
+                        onClicked: viewStack.currentIndex = viewIndex
                     }
                 }
             }
@@ -214,10 +216,28 @@ Window {
                 anchors.fill: parent
                 anchors.margins: Constants.marginStandard // 内边距
 
-                Loader {
-                    id: viewLoader
+                StackLayout {
+                    id: viewStack
                     anchors.fill: parent
-                    source: Qt.resolvedUrl("./views/TaskListView.qml") // 首次加载使用第一屏视图
+                    currentIndex: 0
+
+                    Loader {
+                        id: taskViewLoader
+                        asynchronous: true
+                        source: Qt.resolvedUrl("./views/TaskListView.qml")
+                    }
+
+                    Loader {
+                        id: pluginViewLoader
+                        asynchronous: true
+                        source: Qt.resolvedUrl("./views/ExtensionView.qml")
+                    }
+
+                    Loader {
+                        id: settingsViewLoader
+                        asynchronous: true
+                        source: Qt.resolvedUrl("./views/SettingsView.qml")
+                    }
                 }
             }
         }
@@ -336,7 +356,7 @@ Window {
     }
 
     Connections {
-        target: viewLoader.item
+        target: taskViewLoader.item
         ignoreUnknownSignals: true
         function onTaskSelected(taskId) {
             globalTaskDetailDrawer.currentTaskId = taskId;
@@ -349,6 +369,10 @@ Window {
             globalDeleteTaskDialog.taskId = taskId;
             globalDeleteTaskDialog.open();
         }
+    }
+    Connections {
+        target: pluginViewLoader.item
+        ignoreUnknownSignals: true
         function onShowUninstallPluginDialog(name, dirPath) {
             globalUninstallDialog.pluginName = name;
             globalUninstallDialog.dirPath = dirPath;

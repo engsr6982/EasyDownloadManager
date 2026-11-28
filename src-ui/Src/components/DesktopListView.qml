@@ -7,14 +7,15 @@ ListView {
     boundsBehavior: Flickable.StopAtBounds
 
     property real wheelTargetY: 0
+    readonly property real scrollOffset: contentY - originY
+    readonly property real maxScrollOffset: Math.max(0, contentHeight - height)
 
     function scrollByWheel(delta) {
         topAnimation.stop();
         if (!wheelAnimation.running)
-            wheelTargetY = contentY;
+            wheelTargetY = scrollOffset;
 
-        var maxY = Math.max(0, contentHeight - height);
-        var targetY = Math.max(0, Math.min(maxY, wheelTargetY - delta));
+        var targetY = Math.max(0, Math.min(maxScrollOffset, wheelTargetY - delta));
         if (targetY === wheelTargetY)
             return;
 
@@ -32,7 +33,7 @@ ListView {
         id: wheelAnimation
         target: control
         property: "contentY"
-        to: control.wheelTargetY
+        to: control.wheelTargetY + control.originY
         velocity: 1600
         maximumEasingTime: 120
         reversingMode: SmoothedAnimation.Sync
@@ -42,7 +43,7 @@ ListView {
         id: topAnimation
         target: control
         property: "contentY"
-        to: 0
+        to: control.originY
         duration: 180
         easing.type: Easing.OutCubic
     }

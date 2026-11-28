@@ -199,10 +199,10 @@ Item {
                 font.pixelSize: Constants.fontSizeBody
                 color: Constants.textDisabled
             }
-        }
-    }
 
-    ScrollToTopButton {
-        flickable: taskListView
+            ScrollToTopButton {
+                flickable: taskListView
+            }
+        }
     }
 }
