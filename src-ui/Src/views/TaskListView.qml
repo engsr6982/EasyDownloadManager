@@ -13,6 +13,7 @@ Item {
     signal taskSelected(int taskId)
     signal showNewTaskDialog
     signal showDeleteTaskDialog(int taskId)
+    signal showTaskSettingsDialog(int taskId)
 
     // 右键菜单
     FluMenu {
@@ -88,6 +89,13 @@ Item {
                     AppController.openFolder(detail.saveDir);
                 }
             }
+        }
+
+        FluMenuItem {
+            bindMenu: taskContextMenu
+            iconText: "\uF6AA"
+            text: qsTr("任务设置")
+            onTriggered: root.showTaskSettingsDialog(taskContextMenu.targetTaskId)
         }
 
         FluMenuSeparator {}

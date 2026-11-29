@@ -16,6 +16,9 @@ Rectangle {
     height: 30
     radius: Constants.radiusControl
 
+    Accessible.role: Accessible.MenuItem
+    Accessible.name: root.text
+
     // 依靠 MouseArea.containsMouse 实现平滑 Hover 变色；禁用时无反馈
     color: root.enabled && itemMouseArea.containsMouse
         ? (isDanger ? Qt.alpha(Constants.danger, 0.08) : Constants.standardHover)

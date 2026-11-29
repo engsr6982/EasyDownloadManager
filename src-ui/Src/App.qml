@@ -346,6 +346,10 @@ Window {
         id: globalDeleteTaskDialog
         parent: contentContainer
     }
+    TaskSettingsDialog {
+        id: globalTaskSettingsDialog
+        parent: contentContainer
+    }
     ClearTasksDialog {
         id: globalClearTasksDialog
         parent: contentContainer
@@ -368,6 +372,10 @@ Window {
         function onShowDeleteTaskDialog(taskId) {
             globalDeleteTaskDialog.taskId = taskId;
             globalDeleteTaskDialog.open();
+        }
+        function onShowTaskSettingsDialog(taskId) {
+            globalTaskSettingsDialog.taskId = taskId;
+            globalTaskSettingsDialog.open();
         }
     }
     Connections {

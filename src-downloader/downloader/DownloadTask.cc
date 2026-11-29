@@ -828,7 +828,15 @@ Expected<> DownloadTask::pause() {
     }
     waitAllParked();
     saveProgress();
-    EDM_LOG_INFO(configure_->id, "Task paused, progress saved");
+    // 驻留仅限 Running/Preparing：暂停即让 worker 退出，任务交回宿主，
+    // 恢复时由宿主重建上下文重新入队（进度经 .meta 续传）
+    {
+        std::lock_guard lock{wakeMutex_};
+        exitWorkers_.store(true, std::memory_order_release);
+    }
+    wakeCv_.notify_all();
+    joinWorkers();
+    EDM_LOG_INFO(configure_->id, "Task paused, progress saved, workers released");
     return {};
 }
 

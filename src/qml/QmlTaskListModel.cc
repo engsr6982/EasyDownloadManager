@@ -429,6 +429,79 @@ bool QmlTaskListModel::deleteAllTasks(bool deleteFiles) {
     return true;
 }
 
+QVariantMap QmlTaskListModel::taskSettings(int taskId) {
+    QVariantMap result;
+    auto*       db = service_ ? service_->database() : nullptr;
+    if (!db) return result;
+
+    try {
+        auto model = db->getTaskById(taskId);
+        if (!model) return result;
+        auto header = db->getTaskHeaderById(taskId);
+
+        auto liveState = service_->taskState(taskId);
+        auto state     = liveState ? liveState->state() : model->state;
+        // 驻留仅限 Running/Preparing：暂停等非驻留状态的字段全部可编辑，保存直接落库
+        bool const active = state == TaskState::Running || state == TaskState::Preparing;
+
+        result.insert(QStringLiteral("id"), model->id);
+        result.insert(QStringLiteral("url"), QString::fromStdString(model->url));
+        result.insert(QStringLiteral("fileName"), QString::fromStdString(model->fileName));
+        result.insert(QStringLiteral("saveDir"), QString::fromStdString(model->saveDir));
+        result.insert(QStringLiteral("userAgent"), QString::fromStdString(model->userAgent));
+        result.insert(QStringLiteral("pageUrl"), QString::fromStdString(model->pageUrl));
+        result.insert(QStringLiteral("pageTitle"), QString::fromStdString(model->pageTitle));
+        result.insert(QStringLiteral("customHeaders"), QString::fromStdString(model->customHeaders));
+        result.insert(QStringLiteral("origin"), header ? QString::fromStdString(header->origin) : QString{});
+        result.insert(QStringLiteral("referer"), header ? QString::fromStdString(header->referer) : QString{});
+        result.insert(QStringLiteral("cookie"), header ? QString::fromStdString(header->cookie) : QString{});
+        result.insert(QStringLiteral("bandLimit"), static_cast<qlonglong>(model->bandLimit));
+        result.insert(QStringLiteral("threadCount"), model->threadCount);
+        result.insert(QStringLiteral("useProxy"), model->useProxy);
+        result.insert(QStringLiteral("fileSize"), static_cast<qlonglong>(model->fileSize));
+        result.insert(QStringLiteral("fileSizeStr"), formatFileSize(model->fileSize));
+        result.insert(QStringLiteral("category"), static_cast<int>(model->category));
+        result.insert(QStringLiteral("state"), formatStatus(state));
+        result.insert(QStringLiteral("active"), active);
+        result.insert(QStringLiteral("firstTry"), static_cast<qlonglong>(model->firstTry));
+        result.insert(QStringLiteral("firstTryStr"), formatTimestamp(model->firstTry));
+        result.insert(QStringLiteral("lastTry"), static_cast<qlonglong>(model->lastTry));
+        result.insert(QStringLiteral("lastTryStr"), formatTimestamp(model->lastTry));
+        result.insert(QStringLiteral("resumable"), static_cast<int>(model->resumable));
+        result.insert(QStringLiteral("mimeType"), QString::fromStdString(model->mimeType));
+        result.insert(QStringLiteral("errorMsg"), QString::fromStdString(model->errorMsg));
+    } catch (std::exception const& e) {
+        qWarning() << "QmlTaskListModel: load task settings" << taskId << "failed:" << e.what();
+    }
+    return result;
+}
+
+bool QmlTaskListModel::updateTaskSettings(int taskId, QVariantMap const& settings, bool resumeAfterApply) {
+    if (!service_) return false;
+
+    TaskSettings updated;
+    updated.url           = settings.value(QStringLiteral("url")).toString().toStdString();
+    updated.fileName      = settings.value(QStringLiteral("fileName")).toString().toStdString();
+    updated.saveDir       = settings.value(QStringLiteral("saveDir")).toString().toStdString();
+    updated.userAgent     = settings.value(QStringLiteral("userAgent")).toString().toStdString();
+    updated.pageUrl       = settings.value(QStringLiteral("pageUrl")).toString().toStdString();
+    updated.pageTitle     = settings.value(QStringLiteral("pageTitle")).toString().toStdString();
+    updated.customHeaders = settings.value(QStringLiteral("customHeaders")).toString().toStdString();
+    updated.origin        = settings.value(QStringLiteral("origin")).toString().toStdString();
+    updated.referer       = settings.value(QStringLiteral("referer")).toString().toStdString();
+    updated.cookie        = settings.value(QStringLiteral("cookie")).toString().toStdString();
+    updated.bandLimit     = settings.value(QStringLiteral("bandLimit")).toLongLong();
+    updated.threadCount   = settings.value(QStringLiteral("threadCount")).toInt();
+    updated.useProxy      = settings.value(QStringLiteral("useProxy")).toBool();
+
+    auto result = service_->updateTaskSettings(taskId, updated, resumeAfterApply);
+    if (!result) {
+        emit taskActionError(QStringLiteral("update"), taskId, QString::fromStdString(result.error().message()));
+        return false;
+    }
+    return true;
+}
+
 QmlTaskDetail* QmlTaskListModel::getTaskDetail(int taskId) {
     int row = findRow(taskId);
     if (row < 0) return nullptr;

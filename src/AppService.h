@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Global.h"
 #include "expected.h"
 
 #include <QObject>
@@ -18,6 +19,22 @@ class Dispatcher;
 class DownloadDatabase;
 struct TaskModel;
 struct TaskContext;
+
+struct TaskSettings {
+    std::string url;
+    std::string fileName;
+    std::string saveDir;
+    std::string userAgent;
+    std::string pageUrl;
+    std::string pageTitle;
+    std::string customHeaders;
+    std::string origin;
+    std::string referer;
+    std::string cookie;
+    BandLimit  bandLimit{kInvalidBandLimit};
+    int        threadCount{static_cast<int>(kDefaultThreadCount)};
+    bool       useProxy{false};
+};
 
 /// 浏览器集成创建任务时携带的页面/请求上下文，缺省字段沿用全局设置。
 /// 仅 WS createTask 路径使用；QML 建任务不传，走原三参重载。
@@ -99,6 +116,9 @@ public:
     Expected<> pauseTask(int taskId);
     Expected<> resumeTask(int taskId);
     Expected<> cancelTask(int taskId);
+
+    /// 保存任务配置；活动任务会暂停后应用，resumeAfterApply 决定是否继续下载。
+    Expected<> updateTaskSettings(int taskId, TaskSettings const& settings, bool resumeAfterApply);
 
     /// 取消（best-effort），可选删除磁盘文件，删除数据库记录，发出 taskRemoved。
     Expected<> deleteTask(int taskId, bool deleteFiles);

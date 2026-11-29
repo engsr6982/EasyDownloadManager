@@ -163,6 +163,20 @@ void Dispatcher::removeTask(TaskId id) {
     impl_->removeTask(id);
 }
 
+void Dispatcher::detachTask(TaskId id) {
+    // 从活动集合移除任务对象但不取消、不清理磁盘：供宿主在暂停态任务变更
+    // 保存目录/文件名后摘除非驻留任务，使其恢复走重建路径
+    EDM_LOG_INFO(id, "Dispatcher: detachTask requested");
+    std::shared_ptr<downloader::DownloadTask> task;
+    {
+        std::lock_guard<std::mutex> lock(impl_->tasksMutex_);
+        auto                        it = impl_->activeTasks_.find(id);
+        if (it == impl_->activeTasks_.end()) return;
+        task = it->second;
+        impl_->activeTasks_.erase(it);
+    }
+}
+
 Expected<> Dispatcher::pauseTask(TaskId id) {
     EDM_LOG_INFO(id, "Dispatcher: pauseTask requested");
     std::shared_ptr<downloader::DownloadTask> task;
@@ -178,7 +192,15 @@ Expected<> Dispatcher::pauseTask(TaskId id) {
     if (task) {
         // 不要在持有 tasksMutex_ 时调用任务方法：pause 会同步触发 observer 回调，
         // 回调可能再次进入 Dispatcher（如 getTaskState），同线程重复加锁会抛异常。
-        return task->pause();
+        auto paused = task->pause();
+        if (paused && task->isPaused()) {
+            // 驻留仅限 Running/Preparing：暂停后任务弹出引擎，恢复由宿主重建入队。
+            // 准备阶段被暂停的任务此刻尚未落定 Paused，暂留集合（不占用线程），
+            // 恢复时仍走集合内任务的直接恢复路径。
+            std::lock_guard<std::mutex> lock(impl_->tasksMutex_);
+            impl_->activeTasks_.erase(id);
+        }
+        return paused;
     }
 
     EDM_LOG_WARN(id, "Dispatcher: pauseTask failed, task is not active");

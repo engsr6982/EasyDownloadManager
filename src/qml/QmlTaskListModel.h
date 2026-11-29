@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QPointer>
 #include <QTimer>
+#include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
 #include <memory>
@@ -94,6 +95,12 @@ public:
 
     /// 清理全部任务；deleteFiles 为 true 时一并删除已下载文件，任务日志始终删除。
     Q_INVOKABLE bool deleteAllTasks(bool deleteFiles);
+
+    /// 读取任务设置弹窗所需的完整快照。
+    Q_INVOKABLE QVariantMap taskSettings(int taskId);
+
+    /// 保存任务设置；活动任务会暂停后应用，resumeAfterApply 决定是否继续下载。
+    Q_INVOKABLE bool updateTaskSettings(int taskId, QVariantMap const& settings, bool resumeAfterApply);
 
     /// Returns a live QmlTaskDetail for the drawer. May return nullptr if the
     /// task isn't tracked. The QObject is owned by this model.

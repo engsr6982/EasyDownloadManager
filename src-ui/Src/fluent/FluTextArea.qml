@@ -45,6 +45,7 @@ T.TextArea {
 
         border.color: control.enabled ? Constants.borderSubtle : Constants.borderDisabled
         border.width: 1
+        opacity: control.enabled ? Constants.opacityStandard : Constants.opacityDisabled
 
         // 底部高亮指示线
         Rectangle {

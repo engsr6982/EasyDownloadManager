@@ -146,6 +146,7 @@ qt_add_qml_module(EasyDownloadManager
         src-ui/Src/components/TaskCard.qml
         src-ui/Src/components/ExtensionCard.qml
         src-ui/Src/dialog/NewTaskDialog.qml
+        src-ui/Src/dialog/TaskSettingsDialog.qml
         src-ui/Src/dialog/DeleteTaskDialog.qml
         src-ui/Src/dialog/ClearTasksDialog.qml
         src-ui/Src/dialog/UnInstallExtensionDialog.qml

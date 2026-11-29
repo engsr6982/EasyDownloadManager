@@ -65,6 +65,13 @@ public:
      */
     void removeTask(TaskId id);
 
+    /**
+     * 将任务移出活动集合，但不取消、不清理磁盘。
+     * 供宿主对非驻留状态（Paused）任务变更保存目录/文件名后使用：
+     * 摘除后恢复会走重建路径，按新参数重新入队。
+     */
+    void detachTask(TaskId id);
+
     [[nodiscard]] Expected<> createTask(std::shared_ptr<TaskContext> ctx);
 };
 

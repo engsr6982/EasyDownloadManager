@@ -48,6 +48,46 @@ bool isTerminalState(TaskState state) {
     return state == TaskState::Finished || state == TaskState::Failed || state == TaskState::Canceled;
 }
 
+Expected<> validateTaskSettings(TaskSettings const& settings) {
+    if (settings.url.empty()) return makeStringError("URL 不能为空");
+    if (settings.fileName.empty()) return makeStringError("文件名不能为空");
+    if (settings.saveDir.empty()) return makeStringError("保存目录不能为空");
+    if (settings.bandLimit < 0) return makeStringError("带宽限制不能为负数");
+    switch (settings.threadCount) {
+    case 4:
+    case 8:
+    case 16:
+    case 32:
+        break;
+    default:
+        return makeStringError("线程数必须是 4、8、16 或 32");
+    }
+    if (!settings.customHeaders.empty()) {
+        std::map<std::string, std::string> headers;
+        if (glz::read_json(headers, settings.customHeaders)) {
+            return makeStringError("自定义请求头必须是 JSON 对象");
+        }
+    }
+    return {};
+}
+
+void applyTaskSettings(TaskModel& model, TaskHeaderModel& header, TaskSettings const& settings) {
+    model.url           = settings.url;
+    model.fileName      = settings.fileName;
+    model.saveDir       = settings.saveDir;
+    model.userAgent     = settings.userAgent;
+    model.pageUrl       = settings.pageUrl;
+    model.pageTitle     = settings.pageTitle;
+    model.customHeaders = settings.customHeaders;
+    model.bandLimit     = settings.bandLimit;
+    model.threadCount   = settings.threadCount;
+    model.useProxy      = settings.useProxy;
+    model.category      = utils::resolveFileCategory(model.fileName);
+    header.origin       = settings.origin;
+    header.referer      = settings.referer;
+    header.cookie       = settings.cookie;
+}
+
 } // namespace
 
 struct AppService::Impl : public ITaskObserver {
@@ -840,6 +880,144 @@ Expected<> AppService::cancelTask(int taskId) {
             implPtr
                 ->reportError(taskId, QStringLiteral("取消失败: "), QString::fromStdString(canceled.error().message()));
         }
+    });
+    return {};
+}
+
+Expected<> AppService::updateTaskSettings(int taskId, TaskSettings const& settings, bool resumeAfterApply) {
+    if (!impl->database_) return makeStringError("Database is not initialized");
+    if (auto validated = validateTaskSettings(settings); !validated) return forwardError(validated.error());
+
+    std::shared_ptr<TaskModel>       model;
+    std::shared_ptr<TaskHeaderModel> header;
+    try {
+        model = impl->database_->getTaskById(taskId);
+        if (!model) return makeStringError("Task not found");
+        header = impl->database_->getTaskHeaderById(taskId);
+        if (!header) header = std::make_shared<TaskHeaderModel>();
+        header->id = taskId;
+    } catch (std::exception const& e) {
+        return makeStringError("Failed to load task: " + std::string(e.what()));
+    }
+
+    bool const targetChanged =
+        model->url != settings.url || model->fileName != settings.fileName || model->saveDir != settings.saveDir;
+    bool const threadsChanged = model->threadCount != settings.threadCount;
+
+    auto liveState = impl->dispatcher_ ? impl->dispatcher_->getTaskState(taskId) : nullptr;
+    // 驻留仅限 Running/Preparing：暂停等非驻留任务直接落库，恢复时由宿主重建入队
+    bool const active =
+        liveState && (liveState->state() == TaskState::Running || liveState->state() == TaskState::Preparing);
+    if (active) {
+        if (liveState->state() == TaskState::Preparing || liveState->state() == TaskState::Pending) {
+            return makeStringError("任务正在准备，请稍后再试");
+        }
+        if (targetChanged || threadsChanged) {
+            return makeStringError("活动任务不能修改下载链接、文件名、保存目录或线程数");
+        }
+    }
+
+    auto persist = [&](std::shared_ptr<TaskModel> const&       current,
+                       std::shared_ptr<TaskHeaderModel> const& currentHeader) {
+        applyTaskSettings(*current, *currentHeader, settings);
+        impl->database_->insertTask(current);
+        impl->database_->insertTaskHeader(currentHeader);
+    };
+
+    if (!active) {
+        auto const oldSaveDir  = model->saveDir;
+        auto const oldFileName = model->fileName;
+        try {
+            persist(model, header);
+        } catch (std::exception const& e) {
+            return makeStringError("Failed to persist task: " + std::string(e.what()));
+        }
+
+        // 保存目录或文件名变更：旧临时文件族（.edm/.meta）不再匹配新目标，清理后从头下载
+        if (model->saveDir != oldSaveDir || model->fileName != oldFileName) {
+            downloader::removeTaskTempFiles(oldSaveDir, oldFileName, taskId);
+            if (impl->dispatcher_) impl->dispatcher_->detachTask(taskId);
+        } else if (auto context = impl->dispatcher_ ? impl->dispatcher_->getActiveTaskContext(taskId) : nullptr) {
+            // 任务对象仍驻留于集合（准备期被暂停的收尾）：同步可编辑字段，
+            // 避免恢复时使用旧参数
+            auto updated = impl->makeContext(model);
+            if (updated->url != context->url) context->metaInfo.reset(); // 链接变更后重新探测
+            context->url       = updated->url;
+            context->threads   = updated->threads;
+            context->bandLimit = updated->bandLimit;
+            context->userAgent = updated->userAgent;
+            context->origin    = updated->origin;
+            context->referer   = updated->referer;
+            context->cookie    = updated->cookie;
+            context->headers   = std::move(updated->headers);
+            context->proxyUrl  = updated->proxyUrl;
+        }
+
+        emit taskStateChanged(taskId);
+        return {};
+    }
+
+    bool const wasRunning = liveState->state() == TaskState::Running;
+    auto*      implPtr    = impl.get();
+    impl->postControl([implPtr, taskId, settings, resumeAfterApply, wasRunning] {
+        if (wasRunning) {
+            if (auto paused = implPtr->dispatcher_->pauseTask(taskId); !paused) {
+                implPtr->reportError(
+                    taskId,
+                    QStringLiteral("保存任务设置失败: "),
+                    QString::fromStdString(paused.error().message())
+                );
+                return;
+            }
+        }
+
+        try {
+            auto model = implPtr->database_->getTaskById(taskId);
+            if (!model) {
+                implPtr->reportError(taskId, QStringLiteral("保存任务设置失败: "), QStringLiteral("Task not found"));
+                return;
+            }
+            auto header = implPtr->database_->getTaskHeaderById(taskId);
+            if (!header) header = std::make_shared<TaskHeaderModel>();
+            header->id = taskId;
+
+            applyTaskSettings(*model, *header, settings);
+            implPtr->database_->insertTask(model);
+            implPtr->database_->insertTaskHeader(header);
+
+            auto context = implPtr->dispatcher_->getActiveTaskContext(taskId);
+            if (context) {
+                auto updated       = implPtr->makeContext(model);
+                context->bandLimit = updated->bandLimit;
+                context->userAgent = updated->userAgent;
+                context->origin    = updated->origin;
+                context->referer   = updated->referer;
+                context->cookie    = updated->cookie;
+                context->headers   = std::move(updated->headers);
+                context->proxyUrl  = updated->proxyUrl;
+                implPtr->persistContext(*context);
+                implPtr->persistHeaders(*context);
+            }
+
+            if (resumeAfterApply && wasRunning) {
+                // 暂停即弹出引擎：恢复走宿主重建路径，按新配置重新入队
+                if (auto resumed = implPtr->owner->resumeTask(taskId); !resumed) {
+                    implPtr->reportError(
+                        taskId,
+                        QStringLiteral("继续下载失败: "),
+                        QString::fromStdString(resumed.error().message())
+                    );
+                }
+            }
+        } catch (std::exception const& e) {
+            implPtr->reportError(taskId, QStringLiteral("保存任务设置失败: "), QString::fromStdString(e.what()));
+            return;
+        }
+
+        implPtr->runOnGui([implPtr, taskId] {
+            if (implPtr->stopping_.load(std::memory_order_acquire)) return;
+            emit implPtr->owner->taskStateChanged(taskId);
+        });
     });
     return {};
 }
